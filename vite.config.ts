@@ -27,7 +27,9 @@ export default defineConfig(({ isSsrBuild }) => ({
     ]),
     ssr: isSsrBuild ? { noExternal: true } : undefined,
     server: {
-        host: 'localhost',
-        watch: { ignored: ['**/storage/**', '**/target/**'] },
+        // Docker sets VITE_HOST and VITE_POLLING; see compose.yaml.
+        host: process.env.VITE_HOST ?? 'localhost',
+        hmr: { host: 'localhost' },
+        watch: { usePolling: process.env.VITE_POLLING === 'true', ignored: ['**/storage/**', '**/target/**'] },
     },
 }));
