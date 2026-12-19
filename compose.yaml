@@ -9,17 +9,13 @@ services:
         init: true
         ports:
             - '127.0.0.1:8000:8000'
-            - '127.0.0.1:5173:5173'
         environment:
             SERVER_HOST: 0.0.0.0
             SERVER_PORT: 8000
             DB_CONNECTION: postgres
             DATABASE_URL: postgres://laravel:secret@postgres:5432/laravel
-            VITE_HOST: 0.0.0.0
-            VITE_POLLING: 'true'
         volumes:
             - .:/app
-            - node-modules:/app/node_modules
             - cargo-target:/cargo-target
             - cargo-registry:/usr/local/cargo/registry
         depends_on:
@@ -49,7 +45,6 @@ services:
             - '127.0.0.1:8025:8025'
 
 volumes:
-    node-modules:
     cargo-target:
     cargo-registry:
     postgres-data:

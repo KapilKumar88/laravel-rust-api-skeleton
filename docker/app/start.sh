@@ -1,12 +1,7 @@
 #!/bin/sh
-# Entry point for the app container: prepare the project, then run the dev servers.
+# Entry point for the app container: prepare the project, then run the server and
+# queue worker, restarting both when a file changes.
 set -e
-
-# Reinstall only when the lock file changes.
-if ! cmp -s package-lock.json node_modules/.installed-lock; then
-    npm ci
-    cp package-lock.json node_modules/.installed-lock
-fi
 
 if [ ! -f .env ]; then
     cp .env.example .env
@@ -15,4 +10,12 @@ fi
 
 laravel migrate --force
 
-exec laravel dev
+# Polling, because file change events don't cross bind mounts on Windows.
+watch() {
+    watchexec --poll 500ms --restart --stop-signal SIGTERM \
+        --watch src --watch database --watch Cargo.toml --watch Cargo.lock --watch .env \
+        -- "$@"
+}
+
+watch cargo run --quiet -- queue:work &
+watch cargo run
