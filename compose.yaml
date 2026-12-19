@@ -1,0 +1,55 @@
+# Local development only: debug mode is on and the credentials are public.
+name: laravel-rust
+
+services:
+    app:
+        build: ./docker/app
+        image: laravel-rust-dev
+        command: sh docker/app/start.sh
+        init: true
+        ports:
+            - '127.0.0.1:8000:8000'
+            - '127.0.0.1:5173:5173'
+        environment:
+            SERVER_HOST: 0.0.0.0
+            SERVER_PORT: 8000
+            DB_CONNECTION: postgres
+            DATABASE_URL: postgres://laravel:secret@postgres:5432/laravel
+            VITE_HOST: 0.0.0.0
+            VITE_POLLING: 'true'
+        volumes:
+            - .:/app
+            - node-modules:/app/node_modules
+            - cargo-target:/cargo-target
+            - cargo-registry:/usr/local/cargo/registry
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+    postgres:
+        image: postgres:18-alpine
+        environment:
+            POSTGRES_USER: laravel
+            POSTGRES_PASSWORD: secret
+            POSTGRES_DB: laravel
+        ports:
+            - '127.0.0.1:5432:5432'
+        volumes:
+            - postgres-data:/var/lib/postgresql
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U laravel -d laravel']
+            interval: 5s
+            timeout: 3s
+            retries: 20
+
+    # Catches outgoing mail. Inbox: http://localhost:8025
+    mailpit:
+        image: axllent/mailpit:latest
+        ports:
+            - '127.0.0.1:8025:8025'
+
+volumes:
+    node-modules:
+    cargo-target:
+    cargo-registry:
+    postgres-data:

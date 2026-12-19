@@ -36,3 +36,29 @@ Please review [our security policy](https://github.com/laravel/rust/security/pol
 ## License
 
 Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+
+## Running with Docker
+
+The only requirement is Docker.
+
+```shell
+docker compose up --build
+```
+
+The first start takes several minutes while Rust compiles.
+
+| Service | Address |
+| --- | --- |
+| Application | http://localhost:8000 |
+| Vite dev server | http://localhost:5173 |
+| PostgreSQL | `127.0.0.1:5432` (database and user `laravel`, password `secret`) |
+| Mailpit inbox | http://localhost:8025 (the app logs mail for now; nothing is sent here yet) |
+
+Run commands inside the app container:
+
+```shell
+docker compose exec app cargo test
+docker compose exec app laravel route:list
+```
+
+This setup is for local development only: debug mode is on and the credentials are public.
