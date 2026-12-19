@@ -1,0 +1,634 @@
+openapi: 3.0.3
+info:
+  title: Task API
+  version: 1.0.0
+  description: |
+    A REST API for personal task management with file attachments.
+
+    Handlers answer `{ "success", "message", "data", "meta" }`, omitting `data` and `meta`
+    when empty. Authentication, validation and rate limit errors answer
+    `{ "message", "errors" }`. Server errors answer
+    `{ "success": false, "message": "Internal server error.", "error_id" }`.
+
+    Protected endpoints need `Authorization: Bearer <token>`, with a token from `POST /login`.
+    Tokens last 30 days by default (`API_TOKEN_EXPIRATION`, in minutes).
+
+    Every route allows 60 requests a minute, by user ID, or by IP for guests.
+servers:
+  - url: /api/v1
+tags:
+  - name: Authentication
+    description: Accounts and tokens.
+  - name: Password reset
+    description: Recovering an account by email.
+  - name: Tasks
+    description: The signed-in user's tasks and their attachments.
+security:
+  - bearerAuth: []
+paths:
+  /register:
+    post:
+      tags: [Authentication]
+      summary: Register a user
+      description: Returns the user, not a token.
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+      responses:
+        '201':
+          description: The user was registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /login:
+    post:
+      tags: [Authentication]
+      summary: Get a token
+      description: >-
+        Every login creates a new token. An unknown email and a wrong password give the same
+        401. Limited to 5 attempts a minute by email and IP.
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '200':
+          description: Logged in.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Wrong credentials.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+              example:
+                success: false
+                message: Invalid credentials.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /forgot-password:
+    get:
+      tags: [Password reset]
+      summary: Request a reset link
+      description: >-
+        Always answers 200 with the same message, whether or not the account exists. The email
+        is sent after responding and links to
+        `{FRONTEND_URL}/reset-password/{token}?email=...`. One email per 60 seconds per
+        account.
+      operationId: forgotPassword
+      security: []
+      parameters:
+        - name: email
+          in: query
+          required: true
+          schema:
+            type: string
+            format: email
+      responses:
+        '200':
+          description: The request was accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /reset-password:
+    post:
+      tags: [Password reset]
+      summary: Set a new password
+      description: >-
+        Success deletes all of the user's API tokens. Reset tokens expire after 60 minutes. An
+        unknown email is reported the same way as a bad token. Limited to 5 a minute by IP.
+      operationId: resetPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordReset'
+      responses:
+        '200':
+          description: The password was changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /user:
+    get:
+      tags: [Authentication]
+      summary: Show the signed-in user
+      operationId: showProfile
+      responses:
+        '200':
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /logout:
+    get:
+      tags: [Authentication]
+      summary: Revoke the current token
+      description: Only the token used for this request is revoked.
+      operationId: logout
+      responses:
+        '200':
+          description: Logged out.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /task:
+    get:
+      tags: [Tasks]
+      summary: List tasks
+      description: The signed-in user's tasks, 15 per page, ordered by ID.
+      operationId: listTasks
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        '200':
+          description: A page of tasks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags: [Tasks]
+      summary: Create a task
+      description: Send `multipart/form-data` to attach files.
+      operationId: createTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewTask'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/NewTaskWithFiles'
+      responses:
+        '201':
+          description: The task was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /task/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      tags: [Tasks]
+      summary: Show a task
+      operationId: showTask
+      responses:
+        '200':
+          description: The task.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    put:
+      tags: [Tasks]
+      summary: Update a task
+      description: >-
+        Every field is optional, but a field that is sent can't be null. New files are added to
+        the existing ones. Returns a message only.
+      operationId: replaceTask
+      requestBody:
+        $ref: '#/components/requestBodies/TaskChanges'
+      responses:
+        '200':
+          $ref: '#/components/responses/Updated'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    patch:
+      tags: [Tasks]
+      summary: Update a task
+      description: Behaves exactly like `PUT`.
+      operationId: updateTask
+      requestBody:
+        $ref: '#/components/requestBodies/TaskChanges'
+      responses:
+        '200':
+          $ref: '#/components/responses/Updated'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      tags: [Tasks]
+      summary: Delete a task
+      description: Also removes the task's attachment records and files.
+      operationId: deleteTask
+      responses:
+        '200':
+          description: The task was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  requestBodies:
+    TaskChanges:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TaskChanges'
+        multipart/form-data:
+          schema:
+            $ref: '#/components/schemas/TaskChangesWithFiles'
+  responses:
+    Updated:
+      description: The task was updated.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Message'
+    Unauthenticated:
+      description: The token is missing, invalid or expired.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: Unauthenticated.
+    NotFound:
+      description: The task doesn't exist or belongs to someone else.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ValidationError:
+      description: The request failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: The title field is required.
+            errors:
+              title:
+                - The title field is required.
+    TooManyRequests:
+      description: A rate limit was reached.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServerError:
+      description: Something failed on the server. Quote `error_id` when reporting it.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ServerFailure'
+  schemas:
+    Registration:
+      type: object
+      required: [name, email, password]
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          description: Letters, numbers, dashes and underscores. No spaces.
+          example: taylor
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: >-
+            A valid address with a DNS MX record, not already registered. Stored in lower case.
+          example: taylor@laravel.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: secret123
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: test@example.com
+        password:
+          type: string
+          format: password
+          example: password
+    PasswordReset:
+      type: object
+      required: [token, email, password, password_confirmation]
+      properties:
+        token:
+          type: string
+          description: The token from the emailed link.
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 8
+        password_confirmation:
+          type: string
+          format: password
+          description: Must match `password`.
+    NewTask:
+      type: object
+      required: [title, description]
+      properties:
+        title:
+          type: string
+          maxLength: 255
+          description: Letters, numbers, dashes and underscores. No spaces.
+          example: write-report
+        description:
+          type: string
+          maxLength: 255
+          example: Draft the quarterly report.
+        status:
+          $ref: '#/components/schemas/StatusInput'
+    NewTaskWithFiles:
+      allOf:
+        - $ref: '#/components/schemas/NewTask'
+        - $ref: '#/components/schemas/Attachments'
+    TaskChanges:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 255
+          description: Letters, numbers, dashes and underscores. No spaces.
+        description:
+          type: string
+          maxLength: 255
+        status:
+          $ref: '#/components/schemas/StatusInput'
+    TaskChangesWithFiles:
+      allOf:
+        - $ref: '#/components/schemas/TaskChanges'
+        - $ref: '#/components/schemas/Attachments'
+    Attachments:
+      type: object
+      properties:
+        'files[]':
+          type: array
+          maxItems: 5
+          description: >-
+            Up to 5 files, 2 MB each: jpg, jpeg, png, gif, pdf, doc, docx, csv, xls, xlsx, txt.
+          items:
+            type: string
+            format: binary
+    StatusInput:
+      type: string
+      description: Accepted in either case. A new task is open by default.
+      enum: [open, in_progress, close, OPEN, IN_PROGRESS, CLOSE]
+    User:
+      type: object
+      required: [id, name, email, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        email_verified_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Task:
+      type: object
+      required: [id, user_id, title, description, status, created_at, updated_at, file_url]
+      properties:
+        id:
+          type: integer
+          format: int64
+        user_id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [OPEN, IN_PROGRESS, CLOSE]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        file_url:
+          type: array
+          description: Signed links to the attachments, valid for 30 minutes.
+          items:
+            type: string
+            format: uri
+    Message:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+    UserResponse:
+      allOf:
+        - $ref: '#/components/schemas/Message'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              $ref: '#/components/schemas/User'
+    TokenResponse:
+      allOf:
+        - $ref: '#/components/schemas/Message'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+    TaskResponse:
+      allOf:
+        - $ref: '#/components/schemas/Message'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              $ref: '#/components/schemas/Task'
+    TaskListResponse:
+      allOf:
+        - $ref: '#/components/schemas/Message'
+        - type: object
+          required: [meta]
+          properties:
+            data:
+              type: array
+              description: Omitted when the page is empty.
+              items:
+                $ref: '#/components/schemas/Task'
+            meta:
+              $ref: '#/components/schemas/PaginationMeta'
+    PaginationMeta:
+      type: object
+      required: [current_page, last_page, per_page, total]
+      properties:
+        current_page:
+          type: integer
+        last_page:
+          type: integer
+        per_page:
+          type: integer
+          example: 15
+        total:
+          type: integer
+    Failure:
+      $ref: '#/components/schemas/Message'
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          description: Messages by field, on validation errors.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    ServerFailure:
+      type: object
+      required: [success, message, error_id]
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Internal server error.
+        error_id:
+          type: string
+          format: uuid
