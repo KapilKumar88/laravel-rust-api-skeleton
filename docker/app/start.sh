@@ -8,7 +8,8 @@ if [ ! -f .env ]; then
     laravel key:generate
 fi
 
-laravel migrate --force
+# The seeder does nothing once there are users.
+laravel migrate --force --seed
 
 # Polling, because file change events don't cross bind mounts on Windows.
 watch() {
