@@ -1,9 +1,9 @@
-use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::User;
+use crate::models::{Media, User};
 
 /// Stored and returned in upper case. Requests may send either case.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
@@ -28,6 +28,9 @@ pub struct Task {
     pub updated_at: Timestamp,
     #[belongs_to]
     pub user: BelongsTo<User>,
+    #[serde(skip)]
+    #[has_many]
+    pub media: HasMany<Media>,
 }
 
 #[factory(Task)]
