@@ -41,6 +41,15 @@ impl PersonalAccessToken {
         Ok(token.filter(|token| !token.expires_at.is_past()))
     }
 
+    pub async fn prune_expired() -> laravel::Result<()> {
+        Self::query()
+            .filter(Self::expires_at.lt(laravel::now()))
+            .delete()
+            .await?;
+
+        Ok(())
+    }
+
     pub async fn revoke(plain: &str) -> laravel::Result<()> {
         Self::query().filter(Self::token.eq(hash(plain))).delete().await?;
 

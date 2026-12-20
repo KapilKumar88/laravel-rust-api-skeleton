@@ -1,6 +1,6 @@
 #!/bin/sh
-# Entry point for the app container: prepare the project, then run the server and
-# queue worker, restarting both when a file changes.
+# Entry point for the app container: prepare the project, then run the server, queue
+# worker and scheduler, restarting them when a file changes.
 set -e
 
 if [ ! -f .env ]; then
@@ -19,4 +19,5 @@ watch() {
 }
 
 watch cargo run --quiet -- queue:work &
+watch cargo run --quiet -- schedule:work &
 watch cargo run
