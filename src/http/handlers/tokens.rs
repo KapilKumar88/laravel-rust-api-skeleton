@@ -39,6 +39,7 @@ pub async fn store(input: ValidRequest<Credentials>) -> laravel::Result<Response
         return Ok((StatusCode::UNAUTHORIZED, body).into_response());
     };
 
+    rate_limit::clear(&key).await?;
     let token = PersonalAccessToken::issue(user.id).await?;
 
     Ok(responses::data("Logged in successfully.", json!({ "token": token })).into_response())
