@@ -39,7 +39,7 @@ These are strict. Every change satisfies each rule that applies to it. If one ca
 **Abuse limits**
 
 - Every route is rate limited, public ones included. An authenticated group adds `throttle_failed_auth` before `Authenticate`, then its `Throttle`.
-- Everything a user can grow (files, bytes, rows) has a ceiling set in `src/config/`, checked while holding a row lock.
+- Disk space a user can fill (file count and bytes) has a ceiling set in `src/config/`, checked while holding a row lock.
 
 **Uploads and files**
 
