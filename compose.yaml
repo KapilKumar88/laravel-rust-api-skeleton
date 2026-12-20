@@ -14,6 +14,9 @@ services:
             SERVER_PORT: 8000
             DB_CONNECTION: postgres
             DATABASE_URL: postgres://laravel:secret@postgres:5432/laravel
+            MAIL_MAILER: smtp
+            MAIL_HOST: mailpit
+            MAIL_PORT: 1025
         volumes:
             - .:/app
             - cargo-target:/cargo-target
@@ -21,6 +24,8 @@ services:
         depends_on:
             postgres:
                 condition: service_healthy
+            mailpit:
+                condition: service_started
 
     postgres:
         image: postgres:18-alpine

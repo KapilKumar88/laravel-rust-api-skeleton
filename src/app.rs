@@ -1,7 +1,9 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, model};
 
+use crate::config::mail::SmtpSettings;
 use crate::http::middleware::{force_json, log_errors};
+use crate::mail::SmtpTransport;
 use crate::models::User;
 use crate::routes;
 
@@ -13,6 +15,11 @@ pub fn configure() -> ApplicationBuilder {
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
+        })
+        .with_services(|app| {
+            app.mail().extend("smtp", async |app, _| {
+                SmtpTransport::new(app.config().section::<SmtpSettings>())
+            });
         })
         .with_routing(|routing, _| {
             routing
