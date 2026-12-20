@@ -36,6 +36,9 @@ belongs to someone else. 422 validation. 429 rate limit.
 All API routes: 60 a minute, by user ID, or IP for guests. Login: 5 a minute by email and IP.
 Password reset submission: 5 a minute by IP. Reset email: 1 per 60 seconds per account.
 
+A successful login clears its count. On protected routes, 60 rejected tokens a minute from one IP
+get 429 before any further token is looked up.
+
 ## Authentication
 
 - Register: `name` required, max 255, letters, numbers, dashes and underscores (no spaces);
@@ -78,14 +81,23 @@ The task object has `id`, `user_id`, `title`, `description`, `status`, `created_
 ## Attachments
 
 Up to 5 files a request, 2 MB each: jpg, jpeg, png, gif, pdf, doc, docx, csv, xls, xlsx, txt.
+A file's contents must match its extension. A task holds up to 20 files
+(`MAX_FILES_PER_TASK`) and a user up to 100 MB (`MAX_UPLOAD_BYTES_PER_USER`); going over answers
+422 on `files`.
+
 Sent as `multipart/form-data`, stored on the private `local` disk under `task-{id}/`. `file_url`
-holds signed links valid for 30 minutes. The original name, MIME type, extension and size are
+holds signed download links valid for 30 minutes. The original name, MIME type, extension and size are
 saved but not returned.
 
 ## Data
 
 `users` 1 to many `tasks` 1 to many `media`; `users` 1 to many `personal_access_tokens`;
 `error_logs`. Seeding creates 20 users (password `password`) and 100 tasks.
+
+## Retention
+
+Expired tokens are pruned daily, as are error logs older than 30 days and failed jobs older than
+7 days.
 
 ## API documentation
 

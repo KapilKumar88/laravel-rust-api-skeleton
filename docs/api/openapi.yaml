@@ -13,7 +13,8 @@ info:
     Protected endpoints need `Authorization: Bearer <token>`, with a token from `POST /login`.
     Tokens last 30 days by default (`API_TOKEN_EXPIRATION`, in minutes).
 
-    Every route allows 60 requests a minute, by user ID, or by IP for guests.
+    Every route allows 60 requests a minute, by user ID, or by IP for guests. On protected
+    routes, 60 rejected tokens a minute from one IP get 429.
 servers:
   - url: /api/v1
 tags:
@@ -58,7 +59,7 @@ paths:
       summary: Get a token
       description: >-
         Every login creates a new token. An unknown email and a wrong password give the same
-        401. Limited to 5 attempts a minute by email and IP.
+        401. Limited to 5 attempts a minute by email and IP; a successful login clears the count.
       operationId: login
       security: []
       requestBody:
@@ -484,6 +485,8 @@ components:
           maxItems: 5
           description: >-
             Up to 5 files, 2 MB each: jpg, jpeg, png, gif, pdf, doc, docx, csv, xls, xlsx, txt.
+            Contents must match the extension. A task holds up to 20 files and a user up to
+            100 MB by default.
           items:
             type: string
             format: binary
@@ -538,7 +541,7 @@ components:
           format: date-time
         file_url:
           type: array
-          description: Signed links to the attachments, valid for 30 minutes.
+          description: Signed download links to the attachments, valid for 30 minutes.
           items:
             type: string
             format: uri
