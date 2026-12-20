@@ -1,6 +1,10 @@
+use hickory_resolver::TokioResolver;
+use hickory_resolver::proto::rr::RData;
+use laravel::config::app::Environment;
 use laravel::hash::Password;
 use laravel::model::create;
 use laravel::prelude::*;
+use laravel::validation::{Field, RuleError, ValidationRule};
 use serde_json::Value;
 
 use crate::http::responses;
@@ -12,7 +16,7 @@ pub struct Registration {
     #[validate(required, max_length(255), alpha_dash)]
     name: String,
     #[transform(lowercase)]
-    #[validate(required, email, max_length(255), unique(User::email))]
+    #[validate(bail, required, email, max_length(255), MailableDomain, unique(User::email))]
     email: String,
     #[validate(required, min_length(8))]
     password: Password,
@@ -30,4 +34,41 @@ pub async fn store(Valid(input): Valid<Registration>) -> laravel::Result<(Status
         StatusCode::CREATED,
         responses::data("User registered successfully.", user),
     ))
+}
+
+/// The email's domain publishes a DNS MX record, so it can receive mail.
+struct MailableDomain;
+
+impl ValidationRule for MailableDomain {
+    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+        // Tests use made-up addresses, and shouldn't depend on the network.
+        if matches!(laravel::config().app.env, Environment::Testing) {
+            return Ok(());
+        }
+
+        let Some((_, domain)) = field.value.and_then(|value| value.as_str()?.rsplit_once('@')) else {
+            return Ok(());
+        };
+
+        if !has_mx_record(domain).await? {
+            return Err(field.reject("The :attribute domain can't receive email."));
+        }
+
+        Ok(())
+    }
+}
+
+async fn has_mx_record(domain: &str) -> laravel::Result<bool> {
+    let resolver = TokioResolver::builder_tokio()?.build()?;
+
+    // The trailing dot stops the resolver from trying the host's search domains.
+    let Ok(lookup) = resolver.mx_lookup(format!("{domain}.")).await else {
+        return Ok(false);
+    };
+
+    // A lone "." is a domain declaring that it accepts no mail (RFC 7505).
+    Ok(lookup
+        .answers()
+        .iter()
+        .any(|record| matches!(&record.data, RData::MX(mx) if !mx.exchange.is_root())))
 }
