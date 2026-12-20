@@ -1,10 +1,11 @@
 use hickory_resolver::TokioResolver;
 use hickory_resolver::proto::rr::RData;
 use laravel::config::app::Environment;
+use laravel::db;
 use laravel::hash::Password;
 use laravel::model::create;
 use laravel::prelude::*;
-use laravel::validation::{Field, RuleError, ValidationRule};
+use laravel::validation::{Field, RuleError, ValidationRule, invalid};
 use serde_json::Value;
 
 use crate::http::responses;
@@ -23,12 +24,18 @@ pub struct Registration {
 }
 
 pub async fn store(Valid(input): Valid<Registration>) -> laravel::Result<(StatusCode, Json<Value>)> {
-    let user = create!(User {
+    let created = create!(User {
         name: &input.name,
         email: &input.email,
         password: &input.password,
     })
-    .await?;
+    .await;
+
+    // A concurrent registration can take the email after the `unique` rule has passed...
+    let user = match created {
+        Err(error) if db::is_unique_violation(&error) => invalid!(email => "The email has already been taken."),
+        created => created?,
+    };
 
     Ok((
         StatusCode::CREATED,
