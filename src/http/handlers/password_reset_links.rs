@@ -44,9 +44,12 @@ async fn send(passwords: Passwords<User>, email: String) -> laravel::Result<()> 
         .send_reset_link_with(&email, async |user, token| {
             let url = reset_url(&email, &token)?;
 
+            // Sent here rather than queued, which would write the plain token to the database...
             mail::to((user.email.as_str(), user.name.as_str()))
-                .queue(ResetPasswordEmail { url, token })
-                .await
+                .send(ResetPasswordEmail { url, token })
+                .await?;
+
+            Ok(())
         })
         .await
 }

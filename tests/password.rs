@@ -1,6 +1,7 @@
 use app::models::{PersonalAccessToken, User};
 use laravel::auth::ResetPasswordEmail;
 use laravel::mail::{self, MailFake};
+use laravel::{db, hash};
 use laravel::model::create;
 use laravel::task;
 use laravel::testing::prelude::*;
@@ -16,14 +17,14 @@ async fn request_link(app: &Application, email: &str) {
 /// The link is sent in the background, so give it time to finish.
 async fn sent_links(mail: &MailFake, expected: usize) -> Vec<String> {
     for _ in 0..100 {
-        if mail.queued::<ResetPasswordEmail>().len() >= expected {
+        if mail.sent::<ResetPasswordEmail>().len() >= expected {
             break;
         }
         task::sleep(20.milliseconds()).await;
     }
     task::sleep(100.milliseconds()).await;
 
-    let emails = mail.queued::<ResetPasswordEmail>();
+    let emails = mail.sent::<ResetPasswordEmail>();
     assert_eq!(emails.len(), expected);
 
     emails.iter().map(|email| email.mailable().token.clone()).collect()
@@ -47,7 +48,7 @@ async fn a_user_resets_their_password_and_loses_their_tokens(app: Application) -
     request_link(&app, "Taylor@laravel.com").await;
     let token = sent_links(&mail, 1).await.remove(0);
     assert_eq!(
-        mail.queued::<ResetPasswordEmail>()[0].mailable().url,
+        mail.sent::<ResetPasswordEmail>()[0].mailable().url,
         format!("http://localhost:3000/reset-password/{token}?email=taylor%40laravel.com"),
     );
 
@@ -144,4 +145,26 @@ async fn reset_submissions_are_throttled(app: Application) {
         .json(json!({}))
         .await
         .assert_too_many_requests();
+}
+
+#[laravel::test]
+async fn a_reset_that_cannot_revoke_tokens_keeps_the_old_password(app: Application) -> laravel::Result<()> {
+    let mail = mail::fake();
+    let user = create!(User::factory() { password: "password" }).await?;
+    request_link(&app, &user.email).await;
+    let token = sent_links(&mail, 1).await.remove(0);
+    // Rolled back with the rest of the test.
+    db::query!("ALTER TABLE personal_access_tokens RENAME TO unavailable_tokens")
+        .statement()
+        .await?;
+
+    app.post("/api/v1/reset-password")
+        .json(new_password(&token, &user.email))
+        .await
+        .assert_server_error();
+
+    let saved = User::find_or_fail(user.id).await?.password;
+    assert!(hash::check("password", &saved).await);
+
+    Ok(())
 }

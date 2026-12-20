@@ -1,4 +1,5 @@
 use laravel::auth::Passwords;
+use laravel::db;
 use laravel::hash::Password;
 use laravel::prelude::*;
 use serde_json::Value;
@@ -19,9 +20,13 @@ pub struct NewPassword {
 }
 
 pub async fn store(passwords: Passwords<User>, Valid(input): Valid<NewPassword>) -> laravel::Result<Json<Value>> {
-    let user = passwords.reset(&input.email, &input.token, &input.password).await?;
+    // A new password must never be saved while old API tokens stay valid...
+    db::transaction(async |_| {
+        let user = passwords.reset(&input.email, &input.token, &input.password).await?;
 
-    PersonalAccessToken::revoke_all(user.id).await?;
+        PersonalAccessToken::revoke_all(user.id).await
+    })
+    .await?;
 
     Ok(responses::message("Password reset successfully."))
 }
