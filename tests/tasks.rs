@@ -1,9 +1,11 @@
-use app::models::{ErrorLog, Media, Task, TaskStatus, User};
+use app::jobs::DeleteTaskFiles;
+use app::models::{ErrorLog, Media, PersonalAccessToken, Task, TaskStatus, User};
+use futures_util::TryStreamExt;
 use laravel::http::client::Attachment;
 use laravel::model::create;
-use laravel::storage;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
+use laravel::{db, queue, storage};
 
 async fn user() -> laravel::Result<User> {
     User::factory().create().await
@@ -181,8 +183,23 @@ async fn attachments_are_validated(app: Application) -> laravel::Result<()> {
     }
     request.await.assert_unprocessable();
 
+    for (name, contents) in [
+        ("notes.txt", &b"<html><script>alert(1)</script>"[..]),
+        ("data.csv", b"MZ\x90\0\x03\0"),
+        ("photo.jpg", b"plain text"),
+        ("report.pdf", b"PK\x03\x04"),
+    ] {
+        app.post("/api/v1/task")
+            .acting_as(&user)
+            .form([("title", "upload"), ("description", "x")])
+            .attach("files[]", Attachment::from_data(contents, name))
+            .await
+            .assert_unprocessable();
+    }
+
     assert_eq!(Task::query().count().await?, 0);
-    disk.assert_missing("task-1").await;
+    let stored: Vec<String> = disk.all_files("").try_collect().await?;
+    assert!(stored.is_empty());
 
     Ok(())
 }
@@ -225,7 +242,11 @@ async fn attachments_are_stored_served_by_signed_links_and_deleted(app: Applicat
     }
 
     let link = file_link(&app, &user, &task).await;
-    app.get(&link).await.assert_ok().assert_see("a,b");
+    app.get(&link)
+        .await
+        .assert_ok()
+        .assert_see("a,b")
+        .assert_header_contains("content-disposition", "attachment");
     app.get(link.split('?').next().expect("a path"))
         .await
         .assert_not_found();
@@ -263,6 +284,130 @@ async fn a_server_error_is_recorded_and_answered_with_its_id(app: Application) -
     let error = ErrorLog::query().first_or_fail().await?;
     assert_eq!(response.json()["error_id"], error.error_id.as_str());
     assert_eq!(Task::find_or_fail(task.id).await?.title, task.title);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn office_documents_are_accepted(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let user = user().await?;
+    let ole = &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1][..];
+
+    app.post("/api/v1/task")
+        .acting_as(&user)
+        .form([("title", "upload"), ("description", "x")])
+        .attach("files[]", Attachment::from_data(&b"PK\x03\x04"[..], "a.docx"))
+        .attach("files[]", Attachment::from_data(&b"PK\x03\x04"[..], "b.xlsx"))
+        .attach("files[]", Attachment::from_data(ole, "c.doc"))
+        .attach("files[]", Attachment::from_data(ole, "d.xls"))
+        .attach("files[]", Attachment::from_data(&b"%PDF-1.7"[..], "e.pdf"))
+        .await
+        .assert_created();
+
+    Ok(())
+}
+
+async fn stored_media(task: &Task, size: i64) -> laravel::Result<()> {
+    create!(Media {
+        task_id: task.id,
+        file_name: "a.txt",
+        original_file_name: "a.txt",
+        mime_type: "text/plain",
+        extension: "txt",
+        size: size,
+        path: "a.txt",
+    })
+    .await?;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_task_holds_a_limited_number_of_files(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let user = user().await?;
+    let task = create!(Task::factory() { user: &user }).await?;
+    for _ in 0..20 {
+        stored_media(&task, 1).await?;
+    }
+
+    app.patch(format!("/api/v1/task/{}", task.id))
+        .acting_as(&user)
+        .attach("files[]", Attachment::from_data("notes", "notes.txt"))
+        .await
+        .assert_unprocessable();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_user_has_a_storage_limit(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("local")?;
+    let user = user().await?;
+    let task = create!(Task::factory() { user: &user }).await?;
+    stored_media(&task, 100 * 1024 * 1024).await?;
+
+    app.post("/api/v1/task")
+        .acting_as(&user)
+        .form([("title", "upload"), ("description", "x")])
+        .attach("files[]", Attachment::from_data("notes", "notes.txt"))
+        .await
+        .assert_unprocessable();
+
+    assert_eq!(Task::query().count().await?, 1);
+    let stored: Vec<String> = disk.all_files("").try_collect().await?;
+    assert!(stored.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_failed_upload_leaves_no_files_behind(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("local")?;
+    let user = user().await?;
+    // Makes the second file's record fail. Rolled back with the rest of the test.
+    db::query!("ALTER TABLE media ADD CONSTRAINT no_second CHECK (original_file_name <> 'second.txt')")
+        .statement()
+        .await?;
+
+    app.post("/api/v1/task")
+        .acting_as(&user)
+        .form([("title", "upload"), ("description", "x")])
+        .attach("files[]", Attachment::from_data("one", "first.txt"))
+        .attach("files[]", Attachment::from_data("two", "second.txt"))
+        .await
+        .assert_server_error();
+
+    assert_eq!(Task::query().count().await?, 0);
+    let stored: Vec<String> = disk.all_files("").try_collect().await?;
+    assert!(stored.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deleting_a_task_queues_the_removal_of_its_files(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let user = user().await?;
+    let task = create!(Task::factory() { user: &user }).await?;
+
+    app.delete(format!("/api/v1/task/{}", task.id))
+        .acting_as(&user)
+        .await
+        .assert_ok();
+
+    queue.assert_pushed_where::<DeleteTaskFiles>(|job| job.task_id == task.id);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn tasks_accept_a_bearer_token(app: Application) -> laravel::Result<()> {
+    let user = user().await?;
+    let token = PersonalAccessToken::issue(user.id).await?;
+
+    app.get("/api/v1/task").token(&token).await.assert_ok();
 
     Ok(())
 }

@@ -1,11 +1,11 @@
 use app::models::{PersonalAccessToken, User};
 use laravel::auth::ResetPasswordEmail;
 use laravel::mail::{self, MailFake};
-use laravel::{db, hash};
 use laravel::model::create;
 use laravel::task;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
+use laravel::{db, hash};
 
 async fn request_link(app: &Application, email: &str) {
     app.get(format!("/api/v1/forgot-password?email={email}"))

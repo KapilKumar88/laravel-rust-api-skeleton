@@ -34,6 +34,13 @@ pub struct Task {
     pub media: HasMany<Media>,
 }
 
+impl Task {
+    /// Where the task's attachments are stored on the `local` disk.
+    pub fn directory(id: u64) -> String {
+        format!("task-{id}")
+    }
+}
+
 #[factory(Task)]
 pub struct TaskFactory;
 
