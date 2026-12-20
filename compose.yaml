@@ -7,6 +7,10 @@ services:
         image: laravel-rust-dev
         command: sh docker/app/start.sh
         init: true
+        # The user stays root, which owns the bind-mounted project on Docker Desktop, but
+        # holds no Linux capabilities and can't gain any.
+        cap_drop: [ALL]
+        security_opt: ['no-new-privileges:true']
         ports:
             - '127.0.0.1:8000:8000'
         environment:
