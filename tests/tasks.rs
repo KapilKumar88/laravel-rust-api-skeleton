@@ -25,15 +25,16 @@ async fn file_link(app: &Application, user: &User, task: &Task) -> String {
 async fn a_user_creates_reads_updates_and_deletes_a_task(app: Application) -> laravel::Result<()> {
     let user = user().await?;
 
-    app.post("/api/v1/task")
+    let created = app
+        .post("/api/v1/task")
         .acting_as(&user)
         .json(json!({ "title": "write-docs", "description": "All of them." }))
-        .await
-        .assert_created()
-        .assert_json(json!({
-            "success": true,
-            "data": { "user_id": user.id, "title": "write-docs", "status": "OPEN", "file_url": [] },
-        }));
+        .await;
+    created.assert_created().assert_json(json!({
+        "success": true,
+        "data": { "user_id": user.id, "title": "write-docs", "status": "OPEN", "file_url": [] },
+    }));
+    assert!(created.json()["data"].get("user").is_none());
 
     let task = Task::query().first_or_fail().await?;
     let uri = format!("/api/v1/task/{}", task.id);

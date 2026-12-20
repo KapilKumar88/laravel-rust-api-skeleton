@@ -26,6 +26,7 @@ pub struct Task {
     pub status: TaskStatus,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    #[serde(skip)]
     #[belongs_to]
     pub user: BelongsTo<User>,
     #[serde(skip)]
