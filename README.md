@@ -1,5 +1,7 @@
 # Task API
 
+![Status: completed](https://img.shields.io/badge/status-completed-brightgreen)
+
 A JSON API for personal task management with file attachments, built with
 [Laravel for Rust](https://laravel.com/rust/docs) and PostgreSQL. Any front end can consume it.
 See [docs/SPEC.md](docs/SPEC.md) for the endpoints and their rules.
